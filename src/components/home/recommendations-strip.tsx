@@ -1,42 +1,28 @@
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { useQueries, useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
-  LazyMotion,
-  domAnimation,
-  m,
-  useInView,
-  useReducedMotion,
-} from 'framer-motion'
-import { ArrowRight, Film, Plus, Sparkles, Star, Ticket } from 'lucide-react'
+  ArrowRight,
+  Check,
+  Compass,
+  Film,
+  Plus,
+  Sparkles,
+  Star,
+  Ticket,
+} from 'lucide-react'
+import { HomeSectionHeader, HomeSectionHeaderSkeleton } from './section-header'
 import type { Movie } from '@/lib/tmdb-api'
 import type {
   RecommendationSeed,
   TMDBMovie,
 } from '@/lib/react-query/queries/home'
 import { getImageUrl } from '@/lib/tmdb-api'
+import { getReleaseYear } from '@/lib/utils'
 import { homeQueries } from '@/lib/react-query/queries/home'
 import { useAddToShortlistMutation } from '@/lib/react-query/mutations/shortlist'
 import { shortlistQueries } from '@/lib/react-query/queries/shortlist'
 import { MovieDetailsDialog } from '@/components/discover/movie-details-dialog'
-
-// --- Sprocket Hole Decorative Element ---
-
-function SprocketLine({ className }: { className?: string }) {
-  return (
-    <div className={`flex items-center gap-[3px] ${className ?? ''}`}>
-      {Array.from({ length: 12 }).map((_, i) => (
-        <div
-          key={i}
-          className="size-[5px] rounded-full border border-primary/20 bg-background shrink-0"
-        />
-      ))}
-      <div className="h-px flex-1 bg-gradient-to-r from-primary/20 to-transparent" />
-    </div>
-  )
-}
-
-// --- Recommendation Card ---
 
 interface RecommendationCardProps {
   movie: TMDBMovie
@@ -44,6 +30,7 @@ interface RecommendationCardProps {
   onAdd: (movieId: number) => void
   isAdding: boolean
   alreadyInShortlist: boolean
+  isShortlistFull: boolean
 }
 
 const RecommendationCard = memo(function RecommendationCard({
@@ -52,28 +39,24 @@ const RecommendationCard = memo(function RecommendationCard({
   onAdd,
   isAdding,
   alreadyInShortlist,
+  isShortlistFull,
 }: RecommendationCardProps) {
   const cardRef = useRef<HTMLDivElement>(null)
   const posterUrl = getImageUrl(movie.poster_path, 'w342')
-  const year = movie.release_date
-    ? new Date(movie.release_date).getFullYear()
-    : null
+  const year = getReleaseYear(movie.release_date)
   const rating = movie.vote_average > 0 ? movie.vote_average.toFixed(1) : null
 
-  const handleClick = useCallback(() => {
+  const handleClick = () => {
     if (cardRef.current) {
       const rect = cardRef.current.getBoundingClientRect()
       onClick(movie as unknown as Movie, rect)
     }
-  }, [movie, onClick])
+  }
 
-  const handleAdd = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation()
-      onAdd(movie.id)
-    },
-    [movie.id, onAdd],
-  )
+  const handleAdd = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    onAdd(movie.id)
+  }
 
   return (
     <div
@@ -87,211 +70,67 @@ const RecommendationCard = memo(function RecommendationCard({
       }}
       role="button"
       tabIndex={0}
-      className="group relative flex-shrink-0 w-[140px] sm:w-[160px] md:w-[180px] text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 rounded-lg"
+      className="group relative flex flex-col text-left cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
     >
-      {/* Film frame border */}
-      <div className="relative overflow-hidden rounded-lg bg-card border border-border/40 shadow-sm transition-[transform,box-shadow,border-color] duration-200 ease-out group-hover:-translate-y-1 group-hover:shadow-lg group-hover:border-primary/30">
-        <div className="aspect-[2/3] overflow-hidden">
-          {posterUrl ? (
-            <img
-              src={posterUrl}
-              alt={movie.title}
-              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-              loading="lazy"
-              decoding="async"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-muted">
-              <Ticket className="size-8 text-muted-foreground/25" />
-            </div>
-          )}
-
-          {/* Hover overlay with add button */}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-3">
-            {!alreadyInShortlist && (
-              <button
-                type="button"
-                onClick={handleAdd}
-                disabled={isAdding}
-                className="inline-flex items-center justify-center gap-1.5 rounded-full bg-primary/90 px-3 py-1.5 text-xs font-semibold text-primary-foreground backdrop-blur-sm transition-[background-color,transform,opacity] duration-150 ease-out hover:bg-primary active:scale-95 disabled:opacity-50"
-              >
-                <Plus className="size-3" />
-                {isAdding ? 'Adding...' : 'Shortlist'}
-              </button>
-            )}
-            {alreadyInShortlist && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-success/80 px-3 py-1.5 text-xs font-semibold text-success-foreground backdrop-blur-sm">
-                In shortlist
-              </span>
-            )}
+      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-border/60 bg-card shadow-2xs transition-[transform,box-shadow,border-color] duration-200 ease-[var(--ease-out)] fine-hover:group-hover:-translate-y-1 fine-hover:group-hover:shadow-md fine-hover:group-hover:border-primary/40">
+        {posterUrl ? (
+          <img
+            src={posterUrl}
+            alt={movie.title}
+            className="h-full w-full object-cover transition-transform duration-300 ease-[var(--ease-out)] fine-hover:group-hover:scale-[1.03]"
+            loading="lazy"
+            decoding="async"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-muted">
+            <Ticket className="size-8 text-muted-foreground/25" />
           </div>
+        )}
+
+        {rating && (
+          <div className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white backdrop-blur-md tabular-nums">
+            <Star className="size-2.5 fill-warning text-warning" />
+            {rating}
+          </div>
+        )}
+
+        <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2.5 opacity-100 sm:opacity-0 transition-opacity duration-200 ease-[var(--ease-out)] fine-hover:group-hover:opacity-100">
+          {alreadyInShortlist ? (
+            <span className="inline-flex items-center justify-center gap-1 rounded-lg bg-success/90 px-2.5 py-1.5 text-[11px] font-semibold text-success-foreground backdrop-blur-sm">
+              <Check className="size-3" />
+              Shortlisted
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={handleAdd}
+              disabled={isAdding || isShortlistFull}
+              className="inline-flex items-center justify-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-semibold text-primary-foreground shadow-sm transition-[background-color,transform,opacity] duration-150 ease-[var(--ease-out)] fine-hover:hover:bg-primary/90 active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Plus className="size-3" />
+              {isAdding
+                ? 'Adding...'
+                : isShortlistFull
+                  ? 'Shortlist Full'
+                  : 'Shortlist'}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Card metadata */}
       <div className="mt-2 px-0.5">
-        <p className="text-xs font-semibold text-foreground/85 line-clamp-1 leading-snug">
+        <p className="text-xs font-semibold text-foreground line-clamp-1 leading-snug transition-colors fine-hover:group-hover:text-primary">
           {movie.title}
         </p>
-        <div className="mt-0.5 flex items-center gap-1.5">
-          {year && (
-            <span className="text-[10px] text-muted-foreground/60">{year}</span>
-          )}
-          {rating && (
-            <>
-              {year && (
-                <span className="text-[10px] text-muted-foreground/25">·</span>
-              )}
-              <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground/60">
-                <Star className="size-2.5 fill-warning text-warning" />
-                {rating}
-              </span>
-            </>
-          )}
-        </div>
+        {year && (
+          <p className="mt-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
+            {year}
+          </p>
+        )}
       </div>
     </div>
   )
 })
-
-// --- Seed Group ---
-
-interface SeedGroupProps {
-  seed: RecommendationSeed
-  recommendations: Array<TMDBMovie>
-  index: number
-  onMovieClick: (movie: Movie, rect: DOMRect) => void
-  onAddToShortlist: (movieId: number) => void
-  addingMovieId: number | null
-  shortlistMovieIds: Set<number>
-}
-
-const SeedGroup = memo(function SeedGroup({
-  seed,
-  recommendations,
-  index,
-  onMovieClick,
-  onAddToShortlist,
-  addingMovieId,
-  shortlistMovieIds,
-}: SeedGroupProps) {
-  const shouldReduceMotion = useReducedMotion()
-  const ref = useRef<HTMLDivElement>(null)
-  const isInView = useInView(ref, { once: true, margin: '-80px' })
-
-  const seedPosterUrl = seed.posterPath
-    ? `https://image.tmdb.org/t/p/w154${seed.posterPath}`
-    : null
-
-  if (recommendations.length === 0) return null
-
-  return (
-    <m.div
-      ref={ref}
-      initial={shouldReduceMotion ? false : { opacity: 0, y: 24 }}
-      animate={isInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 24 }}
-      transition={{
-        duration: 0.6,
-        delay: index * 0.15,
-        ease: [0.16, 1, 0.3, 1],
-      }}
-    >
-      {/* Seed header with poster and "because you liked" */}
-      <div className="flex items-end gap-4 mb-4">
-        <div className="relative flex-shrink-0">
-          <div className="w-12 sm:w-14 md:w-16 aspect-[2/3] overflow-hidden rounded-md bg-muted border border-border/30 shadow-sm">
-            {seedPosterUrl ? (
-              <img
-                src={seedPosterUrl}
-                alt={seed.title}
-                className="h-full w-full object-cover"
-                loading="lazy"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center">
-                <Film className="size-5 text-muted-foreground/30" />
-              </div>
-            )}
-          </div>
-          {/* Subtle glow behind seed poster */}
-          <div
-            className="absolute -inset-1 rounded-lg bg-primary/5 -z-10 blur-sm"
-            aria-hidden="true"
-          />
-        </div>
-
-        <div className="flex-1 min-w-0 pb-1">
-          <p className="text-[10px] sm:text-xs font-semibold tracking-widest text-muted-foreground uppercase mb-0.5">
-            Because you liked
-          </p>
-          <p className="font-cinema-caps text-base sm:text-lg md:text-xl tracking-wide text-foreground leading-tight truncate">
-            {seed.title}
-          </p>
-        </div>
-
-        {recommendations.length > 3 && (
-          <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-muted-foreground font-medium pb-1 flex-shrink-0">
-            {recommendations.length} picks
-          </span>
-        )}
-      </div>
-
-      {/* Sprocket connecting line */}
-      <SprocketLine className="mb-3" />
-
-      {/* Horizontal scroll of recommendations */}
-      <div className="relative -mx-4 px-4 sm:-mx-6 sm:px-6 md:-mx-8 md:px-8">
-        <div
-          className="pointer-events-none absolute right-0 top-0 bottom-4 z-10 w-10 bg-gradient-to-l from-background to-transparent sm:w-16"
-          aria-hidden="true"
-        />
-        <div className="flex gap-3 sm:gap-4 overflow-x-auto pb-4 no-scrollbar snap-x snap-mandatory">
-          {recommendations.map((movie, mIndex) => (
-            <div
-              key={movie.id}
-              className="snap-start"
-              style={
-                shouldReduceMotion
-                  ? undefined
-                  : {
-                      opacity: 0,
-                      animation: isInView
-                        ? `fadeInUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) ${0.1 + mIndex * 0.06}s forwards`
-                        : 'none',
-                    }
-              }
-            >
-              <RecommendationCard
-                movie={movie}
-                onClick={onMovieClick}
-                onAdd={onAddToShortlist}
-                isAdding={addingMovieId === movie.id}
-                alreadyInShortlist={shortlistMovieIds.has(movie.id)}
-              />
-            </div>
-          ))}
-
-          {/* "Browse more" link at the end */}
-          <div className="flex-shrink-0 flex items-center pr-4">
-            <Link
-              to="/discover"
-              className="group flex flex-col items-center justify-center gap-2 w-[100px] sm:w-[120px] aspect-[2/3] rounded-lg border-2 border-dashed border-border/40 bg-muted/20 hover:border-primary/40 hover:bg-primary/[0.03] transition-colors"
-            >
-              <Plus className="size-5 text-muted-foreground/50 group-hover:text-primary/70 transition-colors" />
-              <span className="text-[10px] font-medium text-muted-foreground/60 group-hover:text-primary/70 transition-colors text-center leading-tight">
-                Browse
-                <br />
-                more
-              </span>
-            </Link>
-          </div>
-        </div>
-      </div>
-    </m.div>
-  )
-})
-
-// --- Main Recommendations Component ---
 
 interface RecommendationsStripProps {
   userId: string
@@ -300,15 +139,12 @@ interface RecommendationsStripProps {
 export const RecommendationsStrip = memo(function RecommendationsStrip({
   userId,
 }: RecommendationsStripProps) {
-  const shouldReduceMotion = useReducedMotion()
   const { data: seeds = [] } = useSuspenseQuery(homeQueries.seeds(userId))
 
-  // Fetch recommendations for all seeds in parallel
   const seedQueries = useQueries({
     queries: seeds.map((seed) => homeQueries.forSeed(seed, [])),
   })
 
-  // Get user's shortlist to know what's already added
   const { data: userShortlist } = useSuspenseQuery(
     shortlistQueries.byUser(userId),
   )
@@ -316,41 +152,35 @@ export const RecommendationsStrip = memo(function RecommendationsStrip({
   const shortlistMovieIds = new Set(
     shortlistMovies.map((movie) => movie.tmdbId),
   )
+  const isShortlistFull = shortlistMovies.length >= 3
 
   const { mutate: addToShortlist } = useAddToShortlistMutation()
   const [addingMovieId, setAddingMovieId] = useState<number | null>(null)
+  const [activeSeedId, setActiveSeedId] = useState<number | null>(null)
+  const [isTransitioningSeed, setIsTransitioningSeed] = useState(false)
 
-  // Dialog state
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [triggerRect, setTriggerRect] = useState<DOMRect | null>(null)
 
-  const handleMovieClick = useCallback(
-    (movie: Movie, rect: DOMRect) => {
-      setSelectedMovie(movie)
-      setTriggerRect(rect)
-      setDialogOpen(true)
-    },
-    [setDialogOpen],
-  )
+  const handleMovieClick = (movie: Movie, rect: DOMRect) => {
+    setSelectedMovie(movie)
+    setTriggerRect(rect)
+    setDialogOpen(true)
+  }
 
-  const handleAddToShortlist = useCallback(
-    (movieId: number) => {
-      setAddingMovieId(movieId)
-      addToShortlist(movieId, {
-        onSettled: () => setAddingMovieId(null),
-      })
-    },
-    [addToShortlist],
-  )
+  const handleAddToShortlist = (movieId: number) => {
+    setAddingMovieId(movieId)
+    addToShortlist(movieId, {
+      onSettled: () => setAddingMovieId(null),
+    })
+  }
 
-  // Check if recommendation queries are still in flight
   const isRecsLoading = seedQueries.some((q) => q.isLoading)
 
-  // Build seed + recommendation pairs
   const seedGroups = seeds.reduce<
     Array<{
-      seed: (typeof seeds)[number]
+      seed: RecommendationSeed
       recommendations: Array<TMDBMovie>
     }>
   >((groups, seed, index) => {
@@ -361,218 +191,188 @@ export const RecommendationsStrip = memo(function RecommendationsStrip({
     return groups
   }, [])
 
-  // Still loading recommendations — show inline skeleton
   if (isRecsLoading || (seeds.length > 0 && seedQueries.length === 0)) {
-    return (
-      <div>
-        <div className="mb-10">
-          <div className="flex items-baseline gap-3 mb-2">
-            <div className="h-px w-6 bg-primary/50" />
-            <Sparkles className="size-4 text-primary/70 flex-shrink-0" />
-            <span className="font-cinema-caps text-sm md:text-base tracking-[0.15em] text-primary/80 uppercase">
-              Picked for You
-            </span>
-          </div>
-          <p className="text-xs text-muted-foreground pl-[calc(1.5rem+0.75rem+1rem)]">
-            Based on your tierlist
-          </p>
-        </div>
-        <div className="space-y-10">
-          {seeds.map((seed) => (
-            <div key={seed.tmdbId}>
-              <div className="flex items-end gap-4 mb-4">
-                <div className="w-12 sm:w-14 md:w-16 aspect-[2/3] rounded-md animate-pulse bg-muted flex-shrink-0" />
-                <div className="flex-1 pb-1 space-y-2">
-                  <div className="h-3 w-28 animate-pulse rounded bg-muted" />
-                  <div className="h-5 w-44 animate-pulse rounded bg-muted" />
-                </div>
-              </div>
-              <div className="flex items-center gap-[3px] mb-3">
-                {Array.from({ length: 12 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="size-[5px] rounded-full animate-pulse bg-muted shrink-0"
-                  />
-                ))}
-                <div className="h-px flex-1 animate-pulse rounded bg-muted" />
-              </div>
-              <div className="flex gap-3 sm:gap-4 overflow-hidden">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="flex-shrink-0 w-[140px] sm:w-[160px] md:w-[180px] space-y-2"
-                  >
-                    <div className="aspect-[2/3] rounded-lg animate-pulse bg-muted" />
-                    <div className="h-3 w-3/4 animate-pulse rounded bg-muted" />
-                    <div className="h-2.5 w-1/2 animate-pulse rounded bg-muted" />
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    )
+    return <RecommendationsStripSkeleton />
   }
 
-  // No seeds at all — genuine empty state
   if (seedGroups.length === 0) {
     return (
       <div>
-        <div className="mb-10">
-          <div className="flex items-baseline gap-3 mb-2">
-            <div className="h-px w-6 bg-primary/50" />
-            <Sparkles className="size-4 text-primary/70 flex-shrink-0" />
-            <span className="font-cinema-caps text-sm md:text-base tracking-[0.15em] text-primary/80 uppercase">
-              Picked for You
-            </span>
+        <HomeSectionHeader
+          icon={<Sparkles className="size-4" />}
+          eyebrow="Recommendations"
+          title="Picked for You"
+        />
+
+        <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-border/60 bg-card/40 px-6 py-12 text-center">
+          <div className="flex size-12 items-center justify-center rounded-xl bg-primary/10">
+            <Sparkles className="size-5 text-primary" />
           </div>
-          <p className="text-xs text-muted-foreground pl-[calc(1.5rem+0.75rem+1rem)]">
-            Based on your tierlist
-          </p>
+          <div className="max-w-sm">
+            <p className="text-sm font-semibold text-foreground">
+              No recommendations yet
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              Rank movies in your tierlist to get recommendations based on your
+              favorites.
+            </p>
+          </div>
+          <Link
+            to="/tierlist/$userId"
+            params={{ userId }}
+            className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-2xs transition-[transform,background-color] duration-150 ease-[var(--ease-out)] fine-hover:hover:bg-primary/90 active:scale-[0.97]"
+          >
+            <Sparkles className="size-3.5" />
+            Go to Tierlist
+            <ArrowRight className="size-3.5" />
+          </Link>
         </div>
-        <m.div
-          initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="flex flex-col items-center justify-center gap-4 py-14 px-6 rounded-2xl border-2 border-dashed border-border/30 bg-muted/10">
-            <div className="flex size-14 items-center justify-center rounded-full bg-primary/10">
-              <Sparkles className="size-6 text-primary/50" />
-            </div>
-            <div className="text-center max-w-sm">
-              <p className="text-sm font-semibold text-foreground/70">
-                No recommendations yet
-              </p>
-              <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
-                Rank movies in your tierlist and we&apos;ll find similar films
-                you might enjoy.
-              </p>
-            </div>
-            <Link
-              to="/tierlist/$userId"
-              params={{ userId }}
-              className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-[transform,box-shadow] duration-150 ease-out hover:scale-[1.02] active:scale-[0.98]"
-            >
-              <Sparkles className="size-3.5" />
-              Create a tierlist
-              <ArrowRight className="size-3.5" />
-            </Link>
-          </div>
-        </m.div>
       </div>
     )
   }
 
+  const currentGroup =
+    seedGroups.find((g) => g.seed.tmdbId === activeSeedId) ?? seedGroups[0]
+
+  const handleSelectSeed = (tmdbId: number) => {
+    if (tmdbId === currentGroup.seed.tmdbId) return
+    setIsTransitioningSeed(true)
+    setActiveSeedId(tmdbId)
+    setTimeout(() => {
+      setIsTransitioningSeed(false)
+    }, 160)
+  }
+
   return (
-    <LazyMotion features={domAnimation}>
-      <div>
-        {/* Section header */}
-        <div className="mb-10">
-          <div className="flex items-baseline gap-3 mb-2">
-            <div className="h-px w-6 bg-primary/50" />
-            <Sparkles className="size-4 text-primary/70 flex-shrink-0" />
-            <span className="font-cinema-caps text-sm md:text-base tracking-[0.15em] text-primary/80 uppercase">
-              Picked for You
-            </span>
+    <div>
+      <HomeSectionHeader
+        icon={<Sparkles className="size-4" />}
+        eyebrow="Recommendations"
+        title="Picked for You"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {seedGroups.map((group) => {
+              const isSelected = group.seed.tmdbId === currentGroup.seed.tmdbId
+              const seedPoster = getImageUrl(group.seed.posterPath, 'w92')
+
+              return (
+                <button
+                  key={group.seed.tmdbId}
+                  type="button"
+                  onClick={() => handleSelectSeed(group.seed.tmdbId)}
+                  className={`group inline-flex items-center gap-2.5 rounded-xl border p-1.5 pr-3.5 text-left transition-[transform,background-color,border-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] ${
+                    isSelected
+                      ? 'border-primary/40 bg-primary/10 text-foreground shadow-2xs'
+                      : 'border-border/60 bg-card text-muted-foreground fine-hover:hover:border-border fine-hover:hover:bg-accent/50 fine-hover:hover:text-foreground'
+                  }`}
+                >
+                  <div className="relative h-8 w-6 shrink-0 overflow-hidden rounded-md bg-muted border border-border/40">
+                    {seedPoster ? (
+                      <img
+                        src={seedPoster}
+                        alt={group.seed.title}
+                        className="h-full w-full object-cover"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center">
+                        <Film className="size-3 text-muted-foreground/40" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block text-[9px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                      Because you liked
+                    </span>
+                    <span className="block max-w-[160px] truncate text-xs font-semibold">
+                      {group.seed.title}
+                    </span>
+                  </div>
+                </button>
+              )
+            })}
           </div>
-          <p className="text-xs text-muted-foreground pl-[calc(1.5rem+0.75rem+1rem)]">
-            Based on your tierlist
-          </p>
+        }
+      />
+
+      <div
+        className="transition-[opacity,filter,transform] duration-150 ease-[var(--ease-out)]"
+        style={{
+          opacity: isTransitioningSeed ? 0.65 : 1,
+          filter: isTransitioningSeed ? 'blur(2px)' : 'blur(0px)',
+          transform: isTransitioningSeed ? 'scale(0.995)' : 'scale(1)',
+        }}
+      >
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          {currentGroup.recommendations.slice(0, 11).map((movie) => (
+            <RecommendationCard
+              key={movie.id}
+              movie={movie}
+              onClick={handleMovieClick}
+              onAdd={handleAddToShortlist}
+              isAdding={addingMovieId === movie.id}
+              alreadyInShortlist={shortlistMovieIds.has(movie.id)}
+              isShortlistFull={isShortlistFull}
+            />
+          ))}
+
+          <Link
+            to="/discover"
+            className="group flex aspect-[2/3] flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-border/70 bg-card/40 p-4 text-center transition-[transform,border-color,background-color] duration-150 ease-[var(--ease-out)] fine-hover:hover:border-primary/40 fine-hover:hover:bg-card/80 active:scale-[0.98]"
+          >
+            <div className="flex size-10 items-center justify-center rounded-xl border border-border/60 bg-muted/40 transition-colors fine-hover:group-hover:border-primary/30 fine-hover:group-hover:bg-primary/10">
+              <Compass className="size-5 text-muted-foreground transition-colors fine-hover:group-hover:text-primary" />
+            </div>
+            <div>
+              <p className="font-cinema text-sm font-semibold uppercase tracking-wide text-foreground transition-colors fine-hover:group-hover:text-primary">
+                Discover More
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                Browse all movies
+              </p>
+            </div>
+          </Link>
         </div>
-
-        {/* Warm background accent */}
-        <div className="relative">
-          <div
-            className="absolute -inset-y-8 -left-8 -right-8 rounded-3xl bg-muted/30 -z-10"
-            aria-hidden="true"
-          />
-
-          <div className="space-y-12">
-            {seedGroups.map((group, index) => (
-              <SeedGroup
-                key={group.seed.tmdbId}
-                seed={group.seed}
-                recommendations={group.recommendations}
-                index={index}
-                onMovieClick={handleMovieClick}
-                onAddToShortlist={handleAddToShortlist}
-                addingMovieId={addingMovieId}
-                shortlistMovieIds={shortlistMovieIds}
-              />
-            ))}
-          </div>
-        </div>
-
-        {/* Movie details dialog */}
-        <MovieDetailsDialog
-          movie={selectedMovie}
-          open={dialogOpen}
-          onOpenChange={setDialogOpen}
-          triggerRect={triggerRect}
-        />
       </div>
-    </LazyMotion>
+
+      <MovieDetailsDialog
+        movie={selectedMovie}
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        triggerRect={triggerRect}
+      />
+    </div>
   )
 })
-
-// --- Skeleton ---
 
 export function RecommendationsStripSkeleton() {
   return (
     <div>
-      <div className="mb-10">
-        <div className="flex items-baseline gap-3 mb-2">
-          <div className="h-px w-6 animate-pulse rounded bg-muted" />
-          <div className="h-5 w-36 animate-pulse rounded bg-muted" />
-        </div>
-        <div className="h-3 w-24 animate-pulse rounded bg-muted ml-[calc(1.5rem+0.75rem+1rem)]" />
-      </div>
+      <HomeSectionHeaderSkeleton
+        actions={
+          <div className="flex gap-2">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <div
+                key={i}
+                className="h-11 w-40 animate-pulse rounded-xl bg-muted"
+              />
+            ))}
+          </div>
+        }
+      />
 
-      <div className="space-y-10">
-        {[0, 1].map((groupIndex) => (
-          <div key={groupIndex}>
-            {/* Seed header skeleton */}
-            <div className="flex items-end gap-4 mb-4">
-              <div className="w-12 sm:w-14 md:w-16 aspect-[2/3] rounded-md animate-pulse bg-muted flex-shrink-0" />
-              <div className="flex-1 pb-1 space-y-2">
-                <div className="h-3 w-28 animate-pulse rounded bg-muted" />
-                <div className="h-5 w-44 animate-pulse rounded bg-muted" />
-              </div>
-            </div>
-
-            {/* Sprocket skeleton */}
-            <div className="flex items-center gap-[3px] mb-3">
-              {Array.from({ length: 12 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="size-[5px] rounded-full animate-pulse bg-muted shrink-0"
-                />
-              ))}
-              <div className="h-px flex-1 animate-pulse rounded bg-muted" />
-            </div>
-
-            {/* Cards skeleton */}
-            <div className="flex gap-3 sm:gap-4 overflow-hidden">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="flex-shrink-0 w-[140px] sm:w-[160px] md:w-[180px] space-y-2"
-                >
-                  <div className="aspect-[2/3] rounded-lg animate-pulse bg-muted" />
-                  <div className="h-3 w-3/4 animate-pulse rounded bg-muted" />
-                  <div className="h-2.5 w-1/2 animate-pulse rounded bg-muted" />
-                </div>
-              ))}
-            </div>
+      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="space-y-2">
+            <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-muted" />
+            <div className="h-3.5 w-3/4 animate-pulse rounded bg-muted" />
+            <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
           </div>
         ))}
       </div>
     </div>
   )
 }
-
-// --- Suspense Wrapper ---
 
 export function RecommendationsStripSuspense({ userId }: { userId: string }) {
   return <RecommendationsStrip userId={userId} />

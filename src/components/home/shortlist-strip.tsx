@@ -1,14 +1,31 @@
 import { memo, useState } from 'react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import '@/styles/polaroid.css'
 import { Link } from '@tanstack/react-router'
-import { m, useReducedMotion } from 'framer-motion'
-import { Clapperboard, Clock, Plus, Star, Ticket } from 'lucide-react'
+import {
+  Check,
+  Clock,
+  Compass,
+  Film,
+  Maximize2,
+  Plus,
+  Star,
+  Ticket,
+  Trash2,
+} from 'lucide-react'
+import { HomeSectionHeader, HomeSectionHeaderSkeleton } from './section-header'
 import type { Shortlist } from '@/db/schema/shortlists'
 import type { MovieWithCredits } from '@/db/schema/movies'
 import { discoverSearchFor, findGenreIdByName } from '@/lib/discover-params'
 import { tmdbQueries } from '@/lib/react-query/queries/tmdb'
 import { shortlistQueries } from '@/lib/react-query/queries/shortlist'
+import {
+  useRemoveFromShortlistMutation,
+  useToggleIsReadyMutation,
+  useToggleParticipatingMutation,
+  useUpdateSelectedIndexMutation,
+} from '@/lib/react-query/mutations/shortlist'
+import { formatRuntime, getMoviePosterUrl, getReleaseYear } from '@/lib/utils'
+import { ShortlistItemDialog } from '@/components/shortlist-toolbar/shortlist-item-dialog'
 
 type ShortlistWithMovies = Shortlist & {
   movies: Array<MovieWithCredits>
@@ -18,428 +35,409 @@ interface ShortlistStripProps {
   shortlist: ShortlistWithMovies | null
 }
 
-const ROTATIONS = [-2.5, 1.8, -1.2, 3.0, -0.8, 2.2, -3.0, 1.5, -1.8, 2.8]
-
-function Clothespin() {
-  return (
-    <div className="absolute -top-2 left-1/2 -translate-x-1/2 flex gap-[2px] z-20 pointer-events-none">
-      <div
-        className="w-[5px] h-4 rounded-sm shadow-sm -rotate-6 origin-bottom"
-        style={{
-          background:
-            'color-mix(in oklch, var(--muted-foreground) 70%, var(--primary) 30%)',
-        }}
-      />
-      <div
-        className="w-[5px] h-4 rounded-sm shadow-sm rotate-6 origin-bottom"
-        style={{
-          background:
-            'color-mix(in oklch, var(--muted-foreground) 70%, var(--primary) 30%)',
-        }}
-      />
-    </div>
-  )
-}
-
-function PolaroidBack({ movie }: { movie: MovieWithCredits }) {
-  const { data: genreOptions = [] } = useQuery({
-    ...tmdbQueries.genres(),
-    select: (g) => g ?? [],
-  })
+function ShortlistCardCredits({ movie }: { movie: MovieWithCredits }) {
   const crewArray = Array.isArray(movie.crew) ? movie.crew : []
-  const foundDirector = crewArray.find((c: any) => c.job === 'Director')
-  const directorRecord =
-    foundDirector != null
-      ? { id: foundDirector.id as number, name: foundDirector.name as string }
-      : null
-  const director = directorRecord?.name ?? null
+  const director = crewArray.find((c: any) => c.job === 'Director') as
+    | { id: number; name: string }
+    | undefined
 
   const castArray = Array.isArray(movie.cast) ? movie.cast : []
   const topCast = castArray
-    .slice(0, 3)
+    .slice(0, 2)
     .filter((c: any) => c.id && c.name) as Array<{
     id: number
     name: string
   }>
 
-  const genres = movie.genres ?? []
-  const runtime = movie.runtime
-  const rating = movie.voteAverage
-  const hasTagline = !!movie.tagline?.trim()
-  const snippet =
-    movie.tagline?.trim() || movie.overview.slice(0, 72).trim() || null
+  if (!director && topCast.length === 0) return null
 
   return (
-    <div className="polaroid-back absolute inset-0 bg-[#f5f0e8] dark:bg-[#e8e0d0] rounded-sm shadow-md transition-shadow duration-300 group-hover:shadow-2xl">
-      <div className="polaroid-back-content w-40 sm:w-48 md:w-56 lg:w-64 pt-2.5 px-2.5 pb-10">
-        <div className="aspect-[2/3] flex flex-col gap-3 p-3 overflow-hidden">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1">
-              <Star className="size-3 text-amber-600 fill-amber-500" />
-              <span className="text-sm font-bold text-black/80">
-                {rating > 0 ? rating.toFixed(1) : '—'}
-              </span>
-            </div>
-            {runtime && runtime > 0 && (
-              <div className="flex items-center gap-1">
-                <Clock className="size-3 text-black/30" />
-                <span className="text-[10px] text-black/50 font-medium">
-                  {Math.floor(runtime / 60)}h {runtime % 60}m
-                </span>
-              </div>
-            )}
-          </div>
+    <div className="mt-2.5 space-y-1 text-xs">
+      {director && (
+        <div className="truncate text-muted-foreground">
+          <span className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
+            Dir.{' '}
+          </span>
+          <Link
+            to="/discover"
+            search={discoverSearchFor({
+              kind: 'person',
+              id: director.id,
+              name: director.name,
+            })}
+            className="font-medium text-foreground/85 fine-hover:hover:text-primary fine-hover:hover:underline"
+          >
+            {director.name}
+          </Link>
+        </div>
+      )}
 
-          {director && (
-            <div>
-              <p className="text-[9px] font-cinema-caps tracking-wider uppercase text-black/40">
-                Directed by
-              </p>
-              {directorRecord ? (
-                <Link
-                  to="/discover"
-                  search={discoverSearchFor({
-                    kind: 'person',
-                    id: directorRecord.id,
-                    name: directorRecord.name,
-                  })}
-                  className="block text-xs font-semibold text-black/80 leading-tight mt-0.5 hover:text-black hover:underline"
+      {topCast.length > 0 && (
+        <div className="truncate text-muted-foreground">
+          <span className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
+            With{' '}
+          </span>
+          {topCast.map((member, i) => (
+            <span key={member.id}>
+              {i > 0 && ', '}
+              <Link
+                to="/discover"
+                search={discoverSearchFor({
+                  kind: 'person',
+                  id: member.id,
+                  name: member.name,
+                })}
+                className="text-foreground/75 fine-hover:hover:text-primary fine-hover:hover:underline"
+              >
+                {member.name}
+              </Link>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ShortlistCardGenres({
+  genres,
+  genreOptions,
+}: {
+  genres: Array<string>
+  genreOptions: ReadonlyArray<{ label: string; value: string }>
+}) {
+  if (genres.length === 0) return null
+
+  return (
+    <div className="mt-3 flex flex-wrap gap-1.5">
+      {genres.map((genre) => {
+        const genreId = findGenreIdByName(genre, genreOptions)
+        if (genreId === undefined) {
+          return (
+            <span
+              key={genre}
+              className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+            >
+              {genre}
+            </span>
+          )
+        }
+        return (
+          <Link
+            key={genre}
+            to="/discover"
+            search={discoverSearchFor({
+              kind: 'genre',
+              id: genreId,
+              name: genre,
+            })}
+            className="rounded-md border border-border/60 bg-background/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors fine-hover:hover:border-primary/40 fine-hover:hover:text-foreground"
+          >
+            {genre}
+          </Link>
+        )
+      })}
+    </div>
+  )
+}
+
+function ShortlistDeckCard({
+  movie,
+  index,
+  requiresSelection,
+  selectedIndex,
+  genreOptions,
+}: {
+  movie: MovieWithCredits
+  index: number
+  requiresSelection: boolean
+  selectedIndex: number | null
+  genreOptions: ReadonlyArray<{ label: string; value: string }>
+}) {
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const removeMutation = useRemoveFromShortlistMutation()
+  const selectMutation = useUpdateSelectedIndexMutation()
+
+  const isSelected = requiresSelection && selectedIndex === index
+  const layoutId = `home-shortlist-card-${movie.id}`
+
+  const posterUrl = getMoviePosterUrl(movie, 'w342')
+  const year = getReleaseYear(movie.releaseDate)
+  const runtime = formatRuntime(movie.runtime)
+  const genres = movie.genres?.slice(0, 2) ?? []
+
+  return (
+    <>
+      <div
+        className={`group relative flex flex-col justify-between rounded-2xl border bg-card p-3.5 transition-[transform,border-color,box-shadow] duration-200 ease-[var(--ease-out)] fine-hover:hover:-translate-y-0.5 fine-hover:hover:shadow-md ${
+          isSelected
+            ? 'border-primary/60 ring-1 ring-primary/30 shadow-sm'
+            : 'border-border/60 fine-hover:hover:border-border'
+        }`}
+      >
+        <div>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground tabular-nums">
+                Slot 0{index + 1}
+              </span>
+              {requiresSelection && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    selectMutation.mutate(isSelected ? null : index)
+                  }
+                  disabled={selectMutation.isPending}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] ${
+                    isSelected
+                      ? 'bg-primary text-primary-foreground'
+                      : 'border border-border/80 bg-background text-muted-foreground fine-hover:hover:border-primary/40 fine-hover:hover:text-foreground'
+                  }`}
                 >
-                  {director}
-                </Link>
-              ) : (
-                <p className="text-xs font-semibold text-black/80 leading-tight mt-0.5">
-                  {director}
-                </p>
+                  <Check className="size-2.5" />
+                  {isSelected ? 'Raffle Pick' : 'Select'}
+                </button>
               )}
             </div>
-          )}
 
-          {topCast.length > 0 && (
-            <div>
-              <p className="text-[9px] font-cinema-caps tracking-wider uppercase text-black/40">
-                Starring
-              </p>
-              <div className="mt-0.5 space-y-0.5">
-                {topCast.map((member) => (
-                  <Link
-                    key={member.id}
-                    to="/discover"
-                    search={discoverSearchFor({
-                      kind: 'person',
-                      id: member.id,
-                      name: member.name,
-                    })}
-                    className="block text-[11px] text-black/70 leading-snug hover:text-black hover:underline"
-                  >
-                    {member.name}
-                  </Link>
-                ))}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setDialogOpen(true)}
+                className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] fine-hover:hover:bg-accent fine-hover:hover:text-foreground active:scale-95"
+                aria-label={`Inspect ${movie.title}`}
+                title="Full details"
+              >
+                <Maximize2 className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => removeMutation.mutate(movie.id)}
+                disabled={removeMutation.isPending}
+                className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] fine-hover:hover:bg-destructive/10 fine-hover:hover:text-destructive active:scale-95 disabled:opacity-50"
+                aria-label={`Remove ${movie.title} from shortlist`}
+                title="Remove from shortlist"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex gap-3.5">
+            <button
+              type="button"
+              onClick={() => setDialogOpen(true)}
+              className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl border border-border/60 bg-muted shadow-xs transition-transform duration-200 ease-[var(--ease-out)] fine-hover:group-hover:scale-[1.02] active:scale-[0.98] sm:w-28"
+            >
+              {posterUrl ? (
+                <img
+                  src={posterUrl}
+                  alt={movie.title}
+                  className="h-full w-full object-cover"
+                  loading="lazy"
+                  decoding="async"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center">
+                  <Ticket className="size-6 text-muted-foreground/30" />
+                </div>
+              )}
+            </button>
+
+            <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setDialogOpen(true)}
+                  className="text-left font-cinema text-lg font-semibold uppercase leading-tight tracking-wide text-foreground transition-colors fine-hover:hover:text-primary line-clamp-2"
+                >
+                  {movie.title}
+                </button>
+
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {year && <span>{year}</span>}
+                  {runtime && (
+                    <>
+                      <span className="text-border">•</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="size-3 text-muted-foreground/70" />
+                        {runtime}
+                      </span>
+                    </>
+                  )}
+                  {movie.voteAverage > 0 && (
+                    <>
+                      <span className="text-border">•</span>
+                      <span className="inline-flex items-center gap-0.5 font-semibold text-foreground/85">
+                        <Star className="size-3 fill-warning text-warning" />
+                        {movie.voteAverage.toFixed(1)}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <ShortlistCardCredits movie={movie} />
               </div>
-            </div>
-          )}
 
-          {genres.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              {genres.slice(0, 3).map((g) => {
-                const genreId = findGenreIdByName(g, genreOptions)
-                if (genreId === undefined) {
-                  return (
-                    <span
-                      key={g}
-                      className="text-[9px] px-1.5 py-0.5 bg-black/10 rounded-sm text-black/50 font-medium"
-                    >
-                      {g}
-                    </span>
-                  )
-                }
-                return (
-                  <Link
-                    key={g}
-                    to="/discover"
-                    search={discoverSearchFor({
-                      kind: 'genre',
-                      id: genreId,
-                      name: g,
-                    })}
-                    className="text-[9px] px-1.5 py-0.5 bg-black/10 rounded-sm text-black/50 font-medium hover:bg-black/20 transition-colors"
-                  >
-                    {g}
-                  </Link>
-                )
-              })}
+              <ShortlistCardGenres
+                genres={genres}
+                genreOptions={genreOptions}
+              />
             </div>
-          )}
-
-          {snippet && (
-            <p className="text-[10px] italic text-black/45 leading-snug line-clamp-3">
-              {hasTagline
-                ? `"${snippet}"`
-                : `${snippet}${snippet.length >= 72 ? '...' : ''}`}
-            </p>
-          )}
+          </div>
         </div>
+      </div>
 
-        <div className="mt-2.5 text-center px-1">
-          <p className="text-[9px] font-cinema-caps tracking-wider uppercase text-black/25">
-            {movie.title}
+      <ShortlistItemDialog
+        movie={movie}
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        layoutId={layoutId}
+        requiresSelection={requiresSelection}
+        selectedIndex={selectedIndex}
+        index={index}
+      />
+    </>
+  )
+}
+
+function EmptyShortlistSlot({ slotNumber }: { slotNumber: number }) {
+  return (
+    <Link
+      to="/discover"
+      className="group flex min-h-[188px] flex-col justify-between rounded-2xl border border-dashed border-border/70 bg-card/40 p-3.5 transition-[transform,border-color,background-color] duration-150 ease-[var(--ease-out)] fine-hover:hover:border-primary/40 fine-hover:hover:bg-card/80 active:scale-[0.98]"
+    >
+      <div className="flex items-center justify-between">
+        <span className="inline-flex items-center rounded-md bg-muted/60 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70 tabular-nums">
+          Slot 0{slotNumber}
+        </span>
+        <span className="text-[11px] font-medium text-muted-foreground/60 transition-colors fine-hover:group-hover:text-primary">
+          Open slot
+        </span>
+      </div>
+
+      <div className="my-4 flex items-center gap-3.5">
+        <div className="flex aspect-[2/3] w-24 shrink-0 items-center justify-center rounded-xl border border-dashed border-border/60 bg-muted/30 transition-colors fine-hover:group-hover:border-primary/30 fine-hover:group-hover:bg-primary/5 sm:w-28">
+          <Plus className="size-6 text-muted-foreground/50 transition-transform duration-150 ease-[var(--ease-out)] fine-hover:group-hover:scale-110 fine-hover:group-hover:text-primary" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="font-cinema text-base font-semibold uppercase tracking-wide text-foreground/80 transition-colors fine-hover:group-hover:text-primary">
+            Add a movie
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            Browse Discover to add a pick.
           </p>
         </div>
       </div>
-    </div>
+    </Link>
   )
 }
 
 export const ShortlistStrip = memo(function ShortlistStrip({
   shortlist,
 }: ShortlistStripProps) {
-  const shouldReduceMotion = useReducedMotion()
+  const { data: genreOptions = [] } = useQuery({
+    ...tmdbQueries.genres(),
+    select: (g) => g ?? [],
+  })
+  const toggleReadyMutation = useToggleIsReadyMutation()
+  const toggleParticipatingMutation = useToggleParticipatingMutation()
+
   const movies = shortlist?.movies ?? []
-  const [flippedMovieId, setFlippedMovieId] = useState<string | null>(null)
+  const isReady = shortlist?.isReady ?? false
+  const isParticipating = shortlist?.participating ?? true
+  const requiresSelection = Boolean(shortlist?.requiresSelection)
+  const selectedIndex = shortlist?.selectedIndex ?? null
 
-  if (movies.length === 0) {
-    return (
-      <div>
-        <div className="flex items-center gap-3 mb-6">
-          <div className="h-px w-8 bg-primary" />
-          <Clapperboard className="size-4 text-primary flex-shrink-0" />
-          <span className="font-cinema-caps text-sm md:text-base tracking-[0.15em] text-primary uppercase">
-            Your Shortlist
-          </span>
-          <div className="h-px flex-1 bg-gradient-to-r from-primary/40 to-transparent" />
-        </div>
-
-        <div
-          className="relative overflow-x-auto pb-6 pt-8 -mx-4 px-4 sm:-mx-6 sm:px-6 md:-mx-8 md:px-8 no-scrollbar"
-          style={{
-            backgroundImage:
-              'linear-gradient(to bottom, transparent 28px, var(--border) 28px, var(--border) 29px, transparent 29px)',
-          }}
-        >
-          <div className="flex gap-6 md:gap-8">
-            <m.div
-              initial={
-                shouldReduceMotion ? false : { opacity: 0, y: 16, rotate: 0 }
-              }
-              animate={{ opacity: 1, y: 0, rotate: 0.5 }}
-              whileHover={
-                shouldReduceMotion
-                  ? undefined
-                  : {
-                      rotate: -2,
-                      scale: 1.02,
-                      transition: {
-                        type: 'spring',
-                        stiffness: 200,
-                        damping: 10,
-                      },
-                    }
-              }
-              transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-              className="relative flex-shrink-0 cursor-pointer"
-              style={{ transformOrigin: 'top center' }}
-            >
-              <Clothespin />
-              <div className="w-44 sm:w-48 pt-2.5 px-2.5 pb-10 rounded-sm shadow-md transition-shadow duration-300 hover:shadow-xl bg-[color-mix(in_oklch,white_95%,var(--primary)_5%)]">
-                <div className="aspect-[2/3] flex flex-col items-center justify-center gap-3 bg-black/5 rounded-[1px]">
-                  <Ticket className="size-10 text-black/20" />
-                  <p className="text-xs text-[color-mix(in_oklch,black_70%,var(--primary)_30%)] font-medium">
-                    Empty
-                  </p>
-                </div>
-                <div className="mt-3 text-center">
-                  <p className="text-[11px] text-[color-mix(in_oklch,black_60%,var(--primary)_40%)]">
-                    Find movies for the raffle
-                  </p>
-                </div>
-              </div>
-            </m.div>
-
-            <m.div
-              initial={
-                shouldReduceMotion ? false : { opacity: 0, y: 16, rotate: 0 }
-              }
-              animate={{ opacity: 1, y: 0, rotate: -1.5 }}
-              whileHover={
-                shouldReduceMotion
-                  ? undefined
-                  : {
-                      rotate: 2.5,
-                      scale: 1.02,
-                      transition: {
-                        type: 'spring',
-                        stiffness: 200,
-                        damping: 10,
-                      },
-                    }
-              }
-              transition={{
-                duration: 0.5,
-                delay: 0.1,
-                ease: [0.16, 1, 0.3, 1],
-              }}
-              className="relative flex-shrink-0"
-              style={{ transformOrigin: 'top center' }}
-            >
-              <Clothespin />
-              <Link
-                to="/discover"
-                className="block w-44 sm:w-48 pt-2.5 px-2.5 pb-10 rounded-sm shadow-md transition-shadow duration-300 hover:shadow-xl bg-[color-mix(in_oklch,white_95%,var(--primary)_5%)]"
-              >
-                <div className="aspect-[2/3] flex flex-col items-center justify-center gap-2 bg-black/5 rounded-[1px] border-2 border-dashed border-black/15">
-                  <Plus className="size-8 text-[color-mix(in_oklch,black_50%,var(--primary)_50%)]" />
-                  <span className="font-cinema-caps text-xs tracking-wider uppercase text-[color-mix(in_oklch,black_50%,var(--primary)_50%)]">
-                    Discover
-                  </span>
-                </div>
-                <div className="mt-3 text-center">
-                  <p className="text-[11px] text-[color-mix(in_oklch,black_60%,var(--primary)_40%)]">
-                    Add your first pick
-                  </p>
-                </div>
-              </Link>
-            </m.div>
-          </div>
-        </div>
-      </div>
-    )
-  }
+  const emptySlotCount = Math.max(0, 3 - movies.length)
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
-          <div className="h-px w-8 bg-primary" />
-          <Clapperboard className="size-4 text-primary flex-shrink-0" />
-          <span className="font-cinema-caps text-sm md:text-base tracking-[0.15em] text-primary uppercase">
-            Your Shortlist
+      <HomeSectionHeader
+        icon={<Film className="size-4" />}
+        eyebrow="Shortlist"
+        badge={
+          <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground/80 tabular-nums">
+            {movies.length}/3
           </span>
-          <span className="text-xs text-muted-foreground font-medium">
-            {movies.length} {movies.length === 1 ? 'movie' : 'movies'}
-          </span>
-        </div>
-        {movies.length < 3 && (
-          <Link
-            to="/discover"
-            className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary/80 transition-colors"
-          >
-            <Plus className="size-3.5" />
-            Add more
-          </Link>
-        )}
-      </div>
-
-      <div
-        className="relative overflow-x-auto pb-8 pt-10 -mx-4 px-4 sm:-mx-6 sm:px-6 md:-mx-8 md:px-8 no-scrollbar snap-x snap-mandatory"
-        style={{
-          backgroundImage:
-            'linear-gradient(to bottom, transparent 30px, var(--border) 30px, var(--border) 31px, transparent 31px)',
-        }}
-      >
-        <div
-          className="pointer-events-none absolute right-0 top-0 bottom-8 z-10 w-10 bg-gradient-to-l from-background to-transparent sm:w-16"
-          aria-hidden="true"
-        />
-        <div className="flex gap-6 md:gap-8">
-          {movies.map((movie, index) => {
-            const posterPath =
-              (movie.images as any)?.posters?.[0]?.file_path ?? null
-            const posterUrl = posterPath
-              ? `https://image.tmdb.org/t/p/w342${posterPath}`
-              : null
-            const year = movie.releaseDate
-              ? new Date(movie.releaseDate).getFullYear()
-              : null
-            const rotation = ROTATIONS[index % ROTATIONS.length]
-            const isFlipped = flippedMovieId === movie.id
-
-            const toggleFlip = () =>
-              setFlippedMovieId((current) =>
-                current === movie.id ? null : movie.id,
-              )
-
-            const handleCardClick = (
-              event: React.MouseEvent<HTMLDivElement>,
-            ) => {
-              // Don't flip when the click was on an inner link — let the
-              // link navigate instead.
-              if ((event.target as HTMLElement).closest('a')) return
-              toggleFlip()
-            }
-
-            const handleCardKeyDown = (
-              event: React.KeyboardEvent<HTMLDivElement>,
-            ) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault()
-                toggleFlip()
-              }
-            }
-
-            return (
-              <div
-                key={movie.id}
-                suppressHydrationWarning
-                data-flipped={isFlipped}
-                role="button"
-                tabIndex={0}
-                aria-label={`${isFlipped ? 'Show poster' : 'Show details'} for ${movie.title}`}
-                aria-pressed={isFlipped}
-                onClick={handleCardClick}
-                onKeyDown={handleCardKeyDown}
-                className="snap-start flex-shrink-0 relative group cursor-pointer hover:z-50 focus-visible:z-50 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-4"
-                style={
-                  {
-                    transformOrigin: 'top center',
-                    '--rotation': `${rotation}deg`,
-                    opacity: 0,
-                    animation: shouldReduceMotion
-                      ? 'none'
-                      : `fadeInRotate 0.55s cubic-bezier(0.16, 1, 0.3, 1) ${index * 0.07}s forwards`,
-                  } as React.CSSProperties
+        }
+        title="Your Picks"
+        subtitle={
+          requiresSelection && selectedIndex === null && movies.length > 0 ? (
+            <p className="mt-1 text-xs font-medium text-primary">
+              You won last time — choose which movie enters the next raffle.
+            </p>
+          ) : null
+        }
+        actions={
+          shortlist ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  toggleParticipatingMutation.mutate(!isParticipating)
                 }
+                disabled={toggleParticipatingMutation.isPending}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-[transform,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] disabled:opacity-50 ${
+                  isParticipating
+                    ? 'border-border/80 bg-card text-foreground fine-hover:hover:bg-accent'
+                    : 'border-border/50 bg-muted/40 text-muted-foreground fine-hover:hover:text-foreground'
+                }`}
               >
-                <Clothespin />
-                <div className="polaroid-flip-container">
-                  <div className="polaroid-flipper">
-                    <div className="polaroid-front relative">
-                      <div className="polaroid-peek" />
-                      <span className="polaroid-hint">Flip</span>
-                      <div className="w-40 sm:w-48 md:w-56 lg:w-64 pt-2.5 px-2.5 pb-10 rounded-sm shadow-md transition-[box-shadow,transform] duration-200 ease-out group-hover:shadow-2xl group-hover:-translate-y-1 bg-[color-mix(in_oklch,white_95%,var(--primary)_5%)]">
-                        <div className="aspect-[2/3] overflow-hidden rounded-[1px] bg-black/5">
-                          {posterUrl ? (
-                            <img
-                              src={posterUrl}
-                              alt={movie.title}
-                              className="h-full w-full object-cover"
-                              loading="lazy"
-                              decoding="async"
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center">
-                              <Ticket className="size-8 text-black/20" />
-                            </div>
-                          )}
-                        </div>
-                        <div className="mt-2.5 text-center px-1">
-                          <p className="text-xs font-semibold text-[color-mix(in_oklch,black_85%,var(--primary)_15%)] line-clamp-1 leading-tight">
-                            {movie.title}
-                          </p>
-                          {year && (
-                            <p className="text-[10px] text-[color-mix(in_oklch,black_55%,var(--primary)_45%)] mt-1 font-medium">
-                              {year}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <PolaroidBack movie={movie} />
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
+                <span
+                  className={`size-2 rounded-full ${
+                    isParticipating ? 'bg-primary' : 'bg-muted-foreground/40'
+                  }`}
+                />
+                {isParticipating ? 'Participating' : 'Sitting Out'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => toggleReadyMutation.mutate(!isReady)}
+                disabled={toggleReadyMutation.isPending || movies.length === 0}
+                className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition-[transform,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed ${
+                  isReady
+                    ? 'border-success/30 bg-success/15 text-success fine-hover:hover:bg-success/20'
+                    : 'border-primary/30 bg-primary text-primary-foreground shadow-2xs fine-hover:hover:bg-primary/90'
+                }`}
+              >
+                <Check className="size-3.5" />
+                {isReady ? 'Ready' : 'Mark Ready'}
+              </button>
+
+              {movies.length < 3 && (
+                <Link
+                  to="/discover"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition-[transform,background-color] duration-150 ease-[var(--ease-out)] fine-hover:hover:bg-accent active:scale-[0.97]"
+                >
+                  <Compass className="size-3.5 text-primary" />
+                  Discover
+                </Link>
+              )}
+            </div>
+          ) : null
+        }
+      />
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {movies.map((movie, index) => (
+          <ShortlistDeckCard
+            key={movie.id}
+            movie={movie}
+            index={index}
+            requiresSelection={requiresSelection}
+            selectedIndex={selectedIndex}
+            genreOptions={genreOptions}
+          />
+        ))}
+
+        {Array.from({ length: emptySlotCount }).map((_, idx) => (
+          <EmptyShortlistSlot
+            key={`empty-slot-${movies.length + idx + 1}`}
+            slotNumber={movies.length + idx + 1}
+          />
+        ))}
       </div>
     </div>
   )
@@ -448,28 +446,37 @@ export const ShortlistStrip = memo(function ShortlistStrip({
 export function ShortlistStripSkeleton() {
   return (
     <div>
-      <div className="flex items-center gap-3 mb-6">
-        <div className="h-px w-8 animate-pulse rounded bg-muted" />
-        <div className="h-5 w-32 animate-pulse rounded bg-muted" />
-        <div className="h-px flex-1 animate-pulse rounded bg-muted" />
-      </div>
-      <div
-        className="flex gap-6 md:gap-8 overflow-hidden pb-8 pt-10"
-        style={{
-          backgroundImage:
-            'linear-gradient(to bottom, transparent 30px, var(--border) 30px, var(--border) 31px, transparent 31px)',
-        }}
-      >
-        {Array.from({ length: 5 }).map((_, i) => (
+      <HomeSectionHeaderSkeleton
+        actions={
+          <div className="flex gap-2">
+            <div className="h-9 w-28 animate-pulse rounded-xl bg-muted" />
+            <div className="h-9 w-32 animate-pulse rounded-xl bg-muted" />
+          </div>
+        }
+      />
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 3 }).map((_, i) => (
           <div
             key={i}
-            className="w-40 sm:w-48 flex-shrink-0 pt-2.5 px-2.5 pb-10 rounded-sm animate-pulse bg-muted"
-            style={{
-              transform: `rotate(${[-2.5, 1.8, -1.2, 3.0, -0.8][i]}deg)`,
-            }}
+            className="rounded-2xl border border-border/50 bg-card p-3.5"
           >
-            <div className="aspect-[2/3] rounded-[1px] bg-muted-foreground/10" />
-            <div className="mt-2.5 h-3 w-20 mx-auto rounded bg-muted-foreground/10" />
+            <div className="mb-3 flex items-center justify-between">
+              <div className="h-4 w-14 animate-pulse rounded bg-muted" />
+              <div className="h-6 w-14 animate-pulse rounded bg-muted" />
+            </div>
+            <div className="flex gap-3.5">
+              <div className="aspect-[2/3] w-24 shrink-0 animate-pulse rounded-xl bg-muted sm:w-28" />
+              <div className="flex-1 space-y-2.5 py-1">
+                <div className="h-5 w-3/4 animate-pulse rounded bg-muted" />
+                <div className="h-3.5 w-1/2 animate-pulse rounded bg-muted" />
+                <div className="h-3.5 w-2/3 animate-pulse rounded bg-muted" />
+                <div className="flex gap-1.5 pt-4">
+                  <div className="h-5 w-14 animate-pulse rounded bg-muted" />
+                  <div className="h-5 w-14 animate-pulse rounded bg-muted" />
+                </div>
+              </div>
+            </div>
           </div>
         ))}
       </div>

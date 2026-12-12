@@ -1,19 +1,27 @@
 import { memo } from 'react'
 import { Link } from '@tanstack/react-router'
-import { m, useReducedMotion } from 'framer-motion'
 import { format } from 'date-fns'
 import {
   ArrowRight,
   Calendar,
   Clock,
+  Compass,
   ExternalLink,
   Film,
   MessageCircle,
   Star,
   Ticket,
   Trophy,
+  User,
 } from 'lucide-react'
 import type { MovieWithCredits } from '@/db/schema/movies'
+import { getImageUrl } from '@/lib/tmdb-api'
+import {
+  formatRuntime,
+  getMovieBackdropUrl,
+  getMoviePosterUrl,
+  getReleaseYear,
+} from '@/lib/utils'
 
 interface MarqueeHeroProps {
   movie: MovieWithCredits | null
@@ -21,15 +29,21 @@ interface MarqueeHeroProps {
   pickedBy: string | null
 }
 
+function getProviderRegionData(
+  watchProviders: Record<string, any> | null | undefined,
+) {
+  if (!watchProviders) return null
+  const region =
+    ['FI'].find((r) => watchProviders[r]) ?? Object.keys(watchProviders)[0]
+  return region ? watchProviders[region] : null
+}
+
 function getProviders(watchProviders: Record<string, any> | null | undefined) {
   if (!watchProviders) return []
   if (Array.isArray(watchProviders.providers)) {
     return watchProviders.providers
   }
-  const region =
-    ['FI'].find((r) => watchProviders[r]) ?? Object.keys(watchProviders)[0]
-  if (!region) return []
-  const data = watchProviders[region]
+  const data = getProviderRegionData(watchProviders)
   return (data?.flatrate ?? data?.buy ?? data?.rent ?? []) as Array<any>
 }
 
@@ -40,23 +54,30 @@ function getProviderLink(
   if (typeof watchProviders.link === 'string' && watchProviders.link) {
     return watchProviders.link
   }
-  const region =
-    ['FI'].find((r) => watchProviders[r]) ?? Object.keys(watchProviders)[0]
-  return watchProviders[region]?.link ?? null
+  return getProviderRegionData(watchProviders)?.link ?? null
 }
 
-function FilmstripPoster({ path }: { path: string }) {
+function ExternalBadgeLink({
+  href,
+  label,
+  className,
+  iconClassName,
+}: {
+  href: string
+  label: string
+  className: string
+  iconClassName: string
+}) {
   return (
-    <div className="relative h-48 w-32 shrink-0 overflow-hidden rounded-xl border border-card-foreground/10 opacity-40 shadow-2xl sm:h-64 sm:w-44">
-      <img
-        src={`https://image.tmdb.org/t/p/w342${path}`}
-        alt=""
-        className="h-full w-full object-cover grayscale-[35%]"
-        loading="lazy"
-        decoding="async"
-      />
-      <div className="absolute inset-0 bg-card/35" />
-    </div>
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold text-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] ${className}`}
+    >
+      <span>{label}</span>
+      <ExternalLink className={`size-3 ${iconClassName}`} />
+    </a>
   )
 }
 
@@ -65,69 +86,53 @@ export const MarqueeHero = memo(function MarqueeHero({
   userId,
   pickedBy,
 }: MarqueeHeroProps) {
-  const shouldReduceMotion = useReducedMotion()
-
   if (!movie) {
     return (
-      <div className="relative overflow-hidden rounded-2xl bg-muted/40 border border-border/20 p-8 md:p-12">
-        <div className="max-w-lg">
-          <div className="flex items-center gap-3 mb-5">
-            <span className="relative flex size-2.5">
-              <span
-                className={`absolute inline-flex h-full w-full rounded-full bg-primary/40 ${shouldReduceMotion ? '' : 'animate-ping'}`}
-              />
-              <span className="relative inline-flex size-2.5 rounded-full bg-primary/60" />
-            </span>
-            <span className="text-xs font-semibold tracking-widest text-primary uppercase">
+      <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-card text-card-foreground shadow-sm">
+        <div
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,color-mix(in_oklch,var(--primary)_12%,transparent),transparent_60%)]"
+          aria-hidden="true"
+        />
+        <div className="relative px-6 py-10 sm:px-10 sm:py-14 md:px-12">
+          <div className="max-w-xl">
+            <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-[11px] font-semibold tracking-wider text-primary uppercase">
+              <span className="size-1.5 rounded-full bg-primary" />
               Getting Started
-            </span>
-          </div>
-          <h2 className="font-cinema text-3xl md:text-4xl font-semibold tracking-tight text-foreground">
-            Your next movie night awaits
-          </h2>
-          <p className="mt-4 text-base text-muted-foreground leading-relaxed max-w-md">
-            Discover movies, build your shortlist, and pick what to watch
-            together.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link
-              to="/discover"
-              className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98]"
-            >
-              <Ticket className="size-4" />
-              Discover movies
-            </Link>
-            <Link
-              to="/shortlists"
-              className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-background/80 px-6 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-            >
-              View shortlists
-            </Link>
+            </div>
+            <h1 className="mt-5 font-cinema text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
+              Your next movie night awaits
+            </h1>
+            <p className="mt-3 text-base leading-relaxed text-muted-foreground max-w-md">
+              Find movies, add them to your shortlist, and pick what to watch
+              together.
+            </p>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <Link
+                to="/discover"
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-[transform,background-color] duration-150 ease-[var(--ease-out)] fine-hover:hover:bg-primary/90 active:scale-[0.97]"
+              >
+                <Compass className="size-4" />
+                Discover movies
+              </Link>
+              <Link
+                to="/shortlists"
+                className="inline-flex items-center gap-2 rounded-xl border border-border/80 bg-background/80 px-5 py-2.5 text-sm font-medium text-foreground transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] fine-hover:hover:bg-accent fine-hover:hover:border-border active:scale-[0.97]"
+              >
+                <Ticket className="size-4 text-muted-foreground" />
+                Shortlists
+              </Link>
+            </div>
           </div>
         </div>
       </div>
     )
   }
 
-  const posterPath = (movie.images as any)?.posters?.[0]?.file_path ?? null
-  const posterUrl = posterPath
-    ? `https://image.tmdb.org/t/p/w500${posterPath}`
-    : null
-  const posterPaths = ((movie.images as any)?.posters ?? [])
-    .flatMap((poster: { file_path?: string }) =>
-      poster.file_path ? [poster.file_path] : [],
-    )
-    .slice(0, 6) as Array<string>
-  const filmstripPosters =
-    posterPaths.length > 0 ? posterPaths : posterPath ? [posterPath] : []
-
-  const releaseYear = movie.releaseDate
-    ? new Date(movie.releaseDate).getFullYear()
-    : null
-  const formattedRuntime = movie.runtime
-    ? `${Math.floor(movie.runtime / 60)}h ${movie.runtime % 60}m`
-    : null
-  const genres = movie.genres?.slice(0, 3) ?? []
+  const posterUrl = getMoviePosterUrl(movie, 'w500')
+  const backdropUrl = getMovieBackdropUrl(movie, 'w1280')
+  const releaseYear = getReleaseYear(movie.releaseDate)
+  const formattedRuntime = formatRuntime(movie.runtime)
+  const genres = movie.genres?.slice(0, 4) ?? []
 
   const tmdbLink = movie.tmdbId
     ? `https://www.themoviedb.org/movie/${movie.tmdbId}`
@@ -136,257 +141,218 @@ export const MarqueeHero = memo(function MarqueeHero({
     ? `https://www.imdb.com/title/${movie.imdbId}`
     : null
   const providerLink = getProviderLink(movie.watchProviders)
-  const providers = getProviders(movie.watchProviders).slice(0, 4)
-  const tickerCopy = [
-    pickedBy ? `Picked by ${pickedBy}` : 'Picked by the club',
-    'Latest club pick',
-    `${movie.voteAverage.toFixed(1)} member rating`,
-  ]
+  const providers = getProviders(movie.watchProviders).slice(0, 5)
 
   return (
-    <div className="relative overflow-hidden rounded-[2rem] border border-primary/20 bg-card text-card-foreground shadow-2xl shadow-foreground/10">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_80%_45%,color-mix(in_oklch,var(--primary)_22%,transparent),transparent_30%),linear-gradient(115deg,color-mix(in_oklch,var(--card-foreground)_4%,transparent),transparent_45%)]" />
-      <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 bg-[linear-gradient(90deg,var(--card)_0%,transparent_22%,transparent_80%,var(--card)_100%)]" />
+    <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-card text-card-foreground shadow-lg shadow-black/[0.04] dark:shadow-black/30">
+      {backdropUrl ? (
+        <div
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+          aria-hidden="true"
+        >
+          <img
+            src={backdropUrl}
+            alt=""
+            className="h-full w-full object-cover object-center opacity-[0.16] dark:opacity-[0.22] scale-105 saturate-[1.15]"
+            loading="eager"
+            decoding="async"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-card via-card/90 to-card/40" />
+          <div className="absolute inset-0 bg-gradient-to-t from-card via-card/30 to-card/70" />
+        </div>
+      ) : (
+        <div
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_85%_35%,color-mix(in_oklch,var(--primary)_16%,transparent),transparent_55%)]"
+          aria-hidden="true"
+        />
+      )}
 
-      <div className="relative border-b border-card-foreground/10 px-5 py-4 sm:px-8">
-        <div className="flex items-center justify-between gap-4 text-[10px] font-semibold uppercase tracking-[0.24em] text-primary">
-          <span className="flex items-center gap-2">
-            <span className="size-2 rounded-full bg-primary shadow-[0_0_14px_color-mix(in_oklch,var(--primary)_90%,transparent)]" />
-            MovieClub presents
+      <div className="relative flex flex-wrap items-center justify-between gap-3 border-b border-border/50 px-5 py-3.5 sm:px-8">
+        <div className="flex items-center gap-2.5">
+          <span className="relative flex size-2">
+            <span className="relative inline-flex size-2 rounded-full bg-primary" />
           </span>
-          <span className="hidden text-card-foreground/40 sm:block">
-            Screening 04 / Member pick
+          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
+            Now Showing
           </span>
+          <span className="text-border">•</span>
+          <span className="text-[11px] font-medium text-muted-foreground">
+            Latest Pick
+          </span>
+        </div>
+
+        <div className="flex items-center gap-4 text-xs text-muted-foreground">
+          {pickedBy && (
+            <span className="inline-flex items-center gap-1.5 font-medium text-foreground/80">
+              <User className="size-3.5 text-primary/80" />
+              Picked by{' '}
+              <strong className="font-semibold text-foreground">
+                {pickedBy}
+              </strong>
+            </span>
+          )}
+          {movie.watchDate && (
+            <span className="hidden sm:inline-flex items-center gap-1.5 text-muted-foreground">
+              <Calendar className="size-3.5 text-muted-foreground/70" />
+              {format(new Date(movie.watchDate), 'MMM d, yyyy')}
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="relative grid min-h-[680px] grid-cols-1 items-center gap-10 px-5 py-12 sm:px-8 md:px-12 lg:min-h-[620px] lg:grid-cols-12 lg:gap-8 lg:px-14 lg:py-14">
-        <div className="relative z-10 lg:col-span-5">
-          <m.div
-            className="order-2 lg:order-1"
-            initial={shouldReduceMotion ? false : { opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <div className="mb-6 flex items-center gap-3">
-              <span className="relative flex size-2.5">
+      <div className="relative grid grid-cols-1 items-center gap-8 px-5 py-8 sm:px-8 sm:py-10 md:px-10 lg:grid-cols-12 lg:gap-10 lg:py-12">
+        <div className="order-2 flex flex-col justify-between lg:order-1 lg:col-span-7 xl:col-span-8">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+              {releaseYear && (
+                <span className="rounded-md bg-muted/70 px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground/85 tabular-nums">
+                  {releaseYear}
+                </span>
+              )}
+              {formattedRuntime && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-muted/70 px-2 py-0.5 font-mono text-[11px] text-foreground/80 tabular-nums">
+                  <Clock className="size-3 text-muted-foreground" />
+                  {formattedRuntime}
+                </span>
+              )}
+              {movie.voteAverage > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-warning/10 border border-warning/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground tabular-nums">
+                  <Star className="size-3 fill-warning text-warning" />
+                  {movie.voteAverage.toFixed(1)}
+                </span>
+              )}
+              {genres.map((genre) => (
                 <span
-                  className={`absolute inline-flex h-full w-full rounded-full bg-primary/60 ${shouldReduceMotion ? '' : 'animate-ping'}`}
-                />
-                <span className="relative inline-flex size-2.5 rounded-full bg-primary" />
-              </span>
-              <span className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">
-                Now showing
-              </span>
+                  key={genre}
+                  className="rounded-md border border-border/60 bg-background/50 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                >
+                  {genre}
+                </span>
+              ))}
             </div>
 
-            <h1 className="font-cinema text-5xl font-semibold uppercase leading-[0.9] tracking-[-0.02em] text-card-foreground md:text-7xl xl:text-[5.8rem]">
+            <h1 className="mt-4 font-cinema text-4xl font-semibold uppercase leading-[0.94] tracking-[-0.01em] text-foreground sm:text-5xl md:text-6xl xl:text-[4.25rem]">
               {movie.title}
             </h1>
 
             {movie.tagline && (
-              <p className="mt-5 max-w-md text-base leading-relaxed text-card-foreground/60 md:text-lg">
+              <p className="mt-3 text-base font-medium italic text-foreground/75 sm:text-lg">
                 &ldquo;{movie.tagline}&rdquo;
               </p>
             )}
 
-            <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-card-foreground/60">
-              {movie.watchDate && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Calendar className="size-3.5 text-primary" />
-                  {format(movie.watchDate, 'MMM d, yyyy')}
-                </span>
-              )}
-              {releaseYear && <span>{releaseYear}</span>}
-              {formattedRuntime && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Clock className="size-3.5 text-primary" />
-                  {formattedRuntime}
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1.5 font-medium text-card-foreground/80">
-                <Star className="size-3.5 fill-warning text-warning" />
-                {movie.voteAverage.toFixed(1)}
-              </span>
+            {movie.overview && (
+              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted-foreground line-clamp-3 sm:text-[15px]">
+                {movie.overview}
+              </p>
+            )}
+          </div>
+
+          <div className="mt-8 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between border-t border-border/50 pt-6">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                to="/watched/$movieId"
+                params={{ movieId: movie.id }}
+                className="group inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-[transform,background-color,box-shadow] duration-150 ease-[var(--ease-out)] fine-hover:hover:bg-primary/90 fine-hover:hover:shadow-md active:scale-[0.97]"
+              >
+                <MessageCircle className="size-4" />
+                Reviews
+                <ArrowRight className="size-3.5 transition-transform duration-150 ease-[var(--ease-out)] fine-hover:group-hover:translate-x-0.5" />
+              </Link>
+
+              <Link
+                to="/tierlist/$userId"
+                params={{ userId }}
+                className="group inline-flex items-center gap-2 rounded-xl border border-border/80 bg-background/70 px-4 py-2.5 text-sm font-semibold text-foreground backdrop-blur-sm transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] fine-hover:hover:bg-accent fine-hover:hover:border-border active:scale-[0.97]"
+              >
+                <Trophy className="size-4 text-primary" />
+                Rank it
+              </Link>
+
+              <Link
+                to="/watched"
+                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-medium text-muted-foreground transition-[color,transform] duration-150 ease-[var(--ease-out)] fine-hover:hover:text-foreground active:scale-[0.97]"
+              >
+                <Film className="size-3.5" />
+                Watch history
+              </Link>
             </div>
 
-            {genres.length > 0 && (
-              <div className="mt-4 flex flex-wrap gap-2">
-                {genres.map((genre) => (
-                  <span
-                    key={genre}
-                    className="rounded-full border border-card-foreground/15 bg-card-foreground/5 px-3 py-1 text-xs font-medium text-card-foreground/70"
-                  >
-                    {genre}
-                  </span>
-                ))}
-              </div>
-            )}
-            <div className="mt-5 flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2.5">
               {providers.length > 0 && (
-                <div className="flex items-center gap-2">
-                  {providers.map((provider: any) =>
-                    provider.logo_path ? (
+                <div className="flex items-center gap-1.5 pr-1">
+                  {providers.map((provider: any) => {
+                    const logoUrl = getImageUrl(provider.logo_path, 'w92')
+                    if (!logoUrl) return null
+                    return (
                       <a
                         key={provider.provider_id}
                         href={providerLink ?? '#'}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title={provider.provider_name}
-                        className="size-7 overflow-hidden rounded-md border border-card-foreground/20 bg-card-foreground/10 shadow-sm transition-transform hover:scale-110"
+                        title={`Watch on ${provider.provider_name}`}
+                        className="size-7 overflow-hidden rounded-lg border border-border/60 bg-background shadow-2xs transition-transform duration-150 ease-[var(--ease-out)] fine-hover:hover:scale-105 active:scale-95"
                       >
                         <img
-                          src={`https://image.tmdb.org/t/p/w92${provider.logo_path}`}
+                          src={logoUrl}
                           alt={provider.provider_name}
                           className="h-full w-full object-cover"
                           loading="lazy"
                           decoding="async"
                         />
                       </a>
-                    ) : null,
-                  )}
+                    )
+                  })}
                 </div>
               )}
 
-              <div className="flex items-center gap-2">
-                {tmdbLink && (
-                  <a
-                    href={tmdbLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-md bg-[#01b4e4]/10 px-2.5 py-1 text-xs font-semibold text-[#62d8f4] transition-colors hover:bg-[#01b4e4]/15"
-                  >
-                    <span>TMDb</span>
-                    <ExternalLink className="size-3" />
-                  </a>
-                )}
-                {imdbLink && (
-                  <a
-                    href={imdbLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-md bg-[#F5C518]/10 px-2.5 py-1 text-xs font-semibold text-[#f5c518] transition-colors hover:bg-[#F5C518]/15"
-                  >
-                    <span>IMDb</span>
-                    <ExternalLink className="size-3" />
-                  </a>
-                )}
-              </div>
+              {imdbLink && (
+                <ExternalBadgeLink
+                  href={imdbLink}
+                  label="IMDb"
+                  className="border-[#F5C518]/30 bg-[#F5C518]/10 fine-hover:hover:bg-[#F5C518]/20"
+                  iconClassName="text-[#F5C518]"
+                />
+              )}
+              {tmdbLink && (
+                <ExternalBadgeLink
+                  href={tmdbLink}
+                  label="TMDb"
+                  className="border-[#01b4e4]/30 bg-[#01b4e4]/10 fine-hover:hover:bg-[#01b4e4]/20"
+                  iconClassName="text-[#01b4e4]"
+                />
+              )}
             </div>
-
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link
-                to="/tierlist/$userId"
-                params={{ userId }}
-                className="group inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-[0_8px_24px_color-mix(in_oklch,var(--primary)_20%,transparent)] transition-[transform,box-shadow] duration-150 ease-out hover:scale-[1.02] hover:shadow-[0_12px_30px_color-mix(in_oklch,var(--primary)_30%,transparent)] active:scale-[0.98]"
-              >
-                <Trophy className="size-4" />
-                Rank it
-                <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-              </Link>
-              <Link
-                to="/watched/$movieId"
-                params={{ movieId: movie.id }}
-                className="group inline-flex items-center gap-2 rounded-full border border-card-foreground/20 bg-card-foreground/5 px-6 py-3 text-sm font-semibold text-card-foreground transition-[background-color,border-color,transform] duration-150 ease-out hover:border-card-foreground/40 hover:bg-card-foreground/10 active:scale-[0.98]"
-              >
-                <MessageCircle className="size-4" />
-                Club reviews
-                <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-              </Link>
-              <Link
-                to="/watched"
-                className="inline-flex items-center gap-2 rounded-full px-2 py-2.5 text-sm font-medium text-card-foreground/50 transition-[color,transform] duration-150 ease-out hover:text-card-foreground active:scale-[0.98]"
-              >
-                <Film className="size-4 text-foreground/60" />
-                Watch history
-              </Link>
-            </div>
-          </m.div>
-        </div>
-        <m.div
-          className="relative order-1 min-h-[330px] lg:col-span-7 lg:order-2"
-          initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1], delay: 0.1 }}
-        >
-          <div className="absolute inset-0 flex items-center justify-center overflow-hidden [mask-image:linear-gradient(90deg,transparent,black_12%,black_88%,transparent)]">
-            {filmstripPosters.length > 0 && (
-              <div
-                className={`flex w-max ${shouldReduceMotion ? '' : 'animate-filmstrip'}`}
-              >
-                <div className="flex w-max shrink-0 gap-4 pr-4">
-                  {filmstripPosters.map((path) => (
-                    <FilmstripPoster key={`${path}-first`} path={path} />
-                  ))}
-                </div>
-                <div className="flex w-max shrink-0 gap-4 pr-4">
-                  {filmstripPosters.map((path) => (
-                    <FilmstripPoster key={`${path}-second`} path={path} />
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
-          <div className="relative mx-auto w-52 sm:w-64 lg:w-72">
+        </div>
+
+        <div className="order-1 flex justify-center lg:order-2 lg:col-span-5 xl:col-span-4 lg:justify-end">
+          <Link
+            to="/watched/$movieId"
+            params={{ movieId: movie.id }}
+            className="group relative block w-48 sm:w-56 md:w-64 lg:w-full lg:max-w-[260px] rounded-2xl focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-4"
+          >
             <div
-              className="absolute -inset-8 rounded-full bg-primary/20 blur-3xl"
+              className="pointer-events-none absolute -inset-4 rounded-3xl bg-primary/15 opacity-60 blur-2xl transition-opacity duration-300 fine-hover:group-hover:opacity-90"
               aria-hidden="true"
             />
-            <div
-              className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-card-foreground/20 shadow-[0_30px_80px_color-mix(in_oklch,var(--foreground)_55%,transparent)]"
-              style={{
-                transform: 'rotate(3deg)',
-              }}
-            >
+            <div className="relative aspect-[2/3] w-full overflow-hidden rounded-2xl border border-border/80 bg-muted shadow-2xl transition-[transform,box-shadow,border-color] duration-200 ease-[var(--ease-out)] fine-hover:group-hover:-translate-y-1 fine-hover:group-hover:border-primary/40">
               {posterUrl ? (
-                <Link to="/watched/$movieId" params={{ movieId: movie.id }}>
-                  <img
-                    src={posterUrl}
-                    alt={movie.title}
-                    className="h-full w-full object-cover transition-transform duration-500 hover:scale-[1.02]"
-                    loading="eager"
-                    decoding="async"
-                  />
-                </Link>
+                <img
+                  src={posterUrl}
+                  alt={movie.title}
+                  className="h-full w-full object-cover transition-transform duration-300 ease-[var(--ease-out)] fine-hover:group-hover:scale-[1.02]"
+                  loading="eager"
+                  decoding="async"
+                />
               ) : (
                 <div className="flex h-full w-full items-center justify-center bg-muted">
-                  <Ticket className="size-16 text-muted-foreground/25" />
+                  <Ticket className="size-12 text-muted-foreground/30" />
                 </div>
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent pointer-events-none" />
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-card-foreground/10" />
+              <div className="pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/10" />
             </div>
-            <div className="absolute -bottom-5 -left-10 rounded-lg border border-card-foreground/15 bg-card/90 px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary shadow-xl backdrop-blur-sm">
-              <span className="block text-card-foreground/40">
-                Club feature
-              </span>
-              {releaseYear ?? 'Tonight'}
-            </div>
-          </div>
-        </m.div>
-      </div>
-      <div className="relative overflow-hidden border-t border-card-foreground/10 bg-card-foreground/5 py-3">
-        <div
-          className={`flex w-max items-center whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.26em] text-card-foreground/35 ${shouldReduceMotion ? '' : 'animate-ticker'}`}
-        >
-          {Array.from({ length: 2 }, (_, groupIndex) => (
-            <span
-              key={groupIndex}
-              className="flex shrink-0 items-center gap-8 pr-8"
-            >
-              {Array.from({ length: 3 }, (repeatIndex) =>
-                tickerCopy.map((copy, copyIndex) => (
-                  <span
-                    key={`${repeatIndex}-${copyIndex}`}
-                    className="flex items-center gap-8"
-                  >
-                    <span>{copy}</span>
-                    <span className="text-primary">✦</span>
-                  </span>
-                )),
-              )}
-            </span>
-          ))}
+          </Link>
         </div>
       </div>
     </div>
@@ -395,17 +361,33 @@ export const MarqueeHero = memo(function MarqueeHero({
 
 export function HeroSkeleton() {
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
-      <div className="space-y-6">
-        <div className="h-4 w-24 animate-pulse rounded bg-muted" />
-        <div className="h-12 w-3/4 animate-pulse rounded bg-muted" />
-        <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
-        <div className="flex gap-3 pt-2">
-          <div className="h-10 w-32 animate-pulse rounded-full bg-muted" />
-          <div className="h-10 w-28 animate-pulse rounded-full bg-muted" />
+    <div className="overflow-hidden rounded-3xl border border-border/50 bg-card">
+      <div className="flex items-center justify-between border-b border-border/40 px-5 py-3.5 sm:px-8">
+        <div className="h-3.5 w-44 animate-pulse rounded bg-muted" />
+        <div className="h-3.5 w-32 animate-pulse rounded bg-muted" />
+      </div>
+      <div className="grid grid-cols-1 items-center gap-8 px-5 py-8 sm:px-8 sm:py-10 md:px-10 lg:grid-cols-12 lg:gap-10 lg:py-12">
+        <div className="order-2 space-y-5 lg:order-1 lg:col-span-7 xl:col-span-8">
+          <div className="flex gap-2">
+            <div className="h-5 w-14 animate-pulse rounded-md bg-muted" />
+            <div className="h-5 w-16 animate-pulse rounded-md bg-muted" />
+            <div className="h-5 w-20 animate-pulse rounded-md bg-muted" />
+          </div>
+          <div className="h-12 w-3/4 animate-pulse rounded-lg bg-muted sm:h-16" />
+          <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
+          <div className="space-y-2 pt-1">
+            <div className="h-3.5 w-full max-w-xl animate-pulse rounded bg-muted" />
+            <div className="h-3.5 w-4/5 max-w-lg animate-pulse rounded bg-muted" />
+          </div>
+          <div className="flex gap-3 border-t border-border/40 pt-6">
+            <div className="h-10 w-36 animate-pulse rounded-xl bg-muted" />
+            <div className="h-10 w-36 animate-pulse rounded-xl bg-muted" />
+          </div>
+        </div>
+        <div className="order-1 flex justify-center lg:order-2 lg:col-span-5 xl:col-span-4 lg:justify-end">
+          <div className="aspect-[2/3] w-48 sm:w-56 md:w-64 lg:w-full lg:max-w-[260px] animate-pulse rounded-2xl bg-muted" />
         </div>
       </div>
-      <div className="aspect-[2/3] max-h-[480px] animate-pulse rounded-2xl bg-muted" />
     </div>
   )
 }

@@ -21,6 +21,21 @@ export function getMovieBackdropUrl(
   return path ? getImageUrl(path, size) : null
 }
 
+export function getReleaseYear(
+  releaseDate: string | Date | null | undefined,
+): number | null {
+  if (!releaseDate) return null
+  const year = new Date(releaseDate).getFullYear()
+  return Number.isNaN(year) ? null : year
+}
+
+export function formatRuntime(
+  runtime: number | null | undefined,
+): string | null {
+  if (!runtime || runtime <= 0) return null
+  return `${Math.floor(runtime / 60)}h ${runtime % 60}m`
+}
+
 /**
  * Formats a raffle date string to a human-readable format.
  * Falls back to the raw string if parsing fails.
