@@ -1,4 +1,8 @@
-import { createMiddleware, createStart } from '@tanstack/react-start'
+import {
+  createCsrfMiddleware,
+  createMiddleware,
+  createStart,
+} from '@tanstack/react-start'
 import { authMiddleware } from '@/middleware/auth'
 import {
   isThrownResponse,
@@ -24,6 +28,10 @@ const requestErrorLoggingMiddleware = createMiddleware({
   }
 })
 
+const csrfMiddleware = createCsrfMiddleware({
+  filter: (ctx) => ctx.handlerType === 'serverFn',
+})
+
 /**
  * TanStack Start application entry-point configuration.
  *
@@ -33,6 +41,6 @@ const requestErrorLoggingMiddleware = createMiddleware({
  * many server functions are called during that cycle (SSR prefetches, etc.).
  */
 export const startInstance = createStart(() => ({
-  requestMiddleware: [requestErrorLoggingMiddleware],
+  requestMiddleware: [csrfMiddleware, requestErrorLoggingMiddleware],
   functionMiddleware: [authMiddleware],
 }))
